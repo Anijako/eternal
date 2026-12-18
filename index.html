@@ -1427,7 +1427,7 @@ function tabBuscarUnidad(c){
     const m = q.match(/^L-?\s*(\d{1,4})\s+(\d{1,6})-(\d{1,3})$/);
     if(m) qy = qy.eq("lote_numero", +m[1]).eq("producto_codigo", cod6(m[2])).eq("nro", +m[3]);
     else if(/^\d{1,6}(-\d{1,3})?$/.test(q)){ const [pc,n] = q.split("-"); qy = qy.eq("producto_codigo", cod6(pc)); if(n) qy = qy.eq("nro", +n); }
-    else { const t = $("#qu").value.trim().replace(/[%,()*"\\]/g,""); qy = qy.or(`codigo.ilike."*${t}*",producto.ilike."*${t}*"`).order("producto").order("estado"); }
+    else { const t = $("#qu").value.trim().replace(/[%,()*"\\]/g,""); qy = qy.or(`codigo.ilike.%${t}%,producto.ilike.%${t}%`).order("producto").order("estado"); }
     qy = qy.order("lote_numero",{ascending:false}).order("nro");
     const { data } = await qy;
     $("#ru").innerHTML = data?.length ? `<div class="tablewrap"><table><thead><tr><th>Unidad</th><th>Producto</th><th>Vto.</th><th>Estado</th><th>Detalle</th></tr></thead><tbody>${data.map(u=>`<tr><td><code>${esc(u.codigo)}</code></td><td>${esc(u.producto)}</td><td>${mmaa(u.vencimiento)}</td><td><span class="pill ${u.estado==="Disponible"?"s-ok":u.estado==="Entregada"?"s-info":"s-none"}">${u.estado}</span></td><td>${u.estado==="Entregada"?`<a href="#/p/${u.paciente_id}">${esc(u.paciente||"")}</a> · ${fecha(u.fecha_baja)}`:u.estado==="Descartada"?`${esc(u.motivo_baja||"")} · ${fecha(u.fecha_baja)}`:`Compra ${fecha(u.lote_fecha)}${u.proveedor?" · "+esc(u.proveedor):""}`}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">No se encontró ninguna unidad con ese código.</p>`;
