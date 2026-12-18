@@ -231,7 +231,7 @@ let TEMA = "auto"; try{ TEMA = localStorage.getItem("tema") || "auto"; }catch(e)
 function cambiarTema(){ TEMA = TEMA==="auto" ? "light" : TEMA==="light" ? "dark" : "auto"; try{ localStorage.setItem("tema", TEMA); }catch(e){} aplicarTema(TEMA);
   document.querySelectorAll(".btema").forEach(b=>b.textContent = etiquetaTema()); toast("Apariencia: " + ({auto:"automática (según el iPad)", light:"fondo claro", dark:"fondo oscuro"}[TEMA])); }
 const etiquetaTema = () => ({auto:"◐ Apariencia: automática", light:"☀ Apariencia: clara", dark:"☾ Apariencia: oscura"}[TEMA]);
-const APP_VERSION = "2026-12-17f";
+const APP_VERSION = "2026-12-17g";
 async function chequearVersion(){ try{ const r = await fetch("version.json?_=" + Date.now(), { cache: "no-store" }); const v = (await r.json()).version;
   if(v && v !== APP_VERSION && sessionStorage.getItem("recargado") !== v){ sessionStorage.setItem("recargado", v); location.replace(location.pathname + "?v=" + v + location.hash); } }catch(e){} }
 chequearVersion(); document.addEventListener("visibilitychange", () => { if(!document.hidden) chequearVersion(); });
@@ -1394,7 +1394,7 @@ function modalAjuste(lista){
     if(data.altas && data.lote_id){ toast("Imprimí las etiquetas de las unidades sumadas"); modalEtiquetas(data.lote_id); } else cerrarModal();
   };
 }
-async function modalHistorial(p){
+async function modalHistorial(p, destino=null){
   const { data, error } = await sb.from("v_movimientos_stock").select("*").eq("producto_id", p.id).order("fecha").order("orden");
   if(error) return fail(error);
   let saldo = 0; const M = (data||[]).map(m => { saldo += Number(m.cantidad); return { ...m, saldo }; });
@@ -1405,7 +1405,8 @@ async function modalHistorial(p){
   const color = t => ({ "Compra":"s-ok", "Entrega":"s-info", "Uso en tratamiento":"s-info", "Descarte":"s-bad", "Registrado sin descontar":"s-warn", "Ajuste (+)":"s-ok", "Ajuste (−)":"s-bad" }[t]||"s-none");
   const filas = (imp) => [...M].reverse().map(m=>`<tr><td>${fecha(m.fecha)}</td><td>${imp?esc(m.tipo):`<span class="pill ${color(m.tipo)}">${esc(m.tipo)}</span>`}</td><td>${imp||!m.paciente_id?esc(m.detalle||""):`<a href="#/p/${m.paciente_id}" onclick="cerrarModal()">${esc(m.detalle||"")}</a>`}</td><td style="font-size:${imp?"8pt":"12.5px"};white-space:nowrap">${esc(m.lote||"")}</td><td class="num"><b>${signo(m)}</b></td><td class="num">${num(m.saldo)}</td></tr>`).join("");
   const resumen = `Comprado ${num(res.comprado)} · Entregado/usado ${num(res.entregado)}${res.descartado?` · Descartado ${num(res.descartado)}`:""}${res.ajmas||res.ajmenos?` · Ajustes ${res.ajmas?"+"+num(res.ajmas):""}${res.ajmas&&res.ajmenos?" / ":""}${res.ajmenos?"−"+num(res.ajmenos):""}`:""} · <b>Stock actual ${num(saldo)}</b>`;
-  abrirModal(`Historial · ${p.nombre}`, `<p style="margin:0 0 6px">${resumen}</p>
+  const pintarH = (t, h) => destino ? (destino.innerHTML = `<h3 style="margin:0 0 6px">${esc(t)}</h3>` + h) : abrirModal(t, h);
+  pintarH(`Historial · ${p.nombre}`, `<p style="margin:0 0 6px">${resumen}</p>
     ${sinDesc.length?`<p class="muted" style="margin:0 0 8px;font-size:13px">Hay ${sinDesc.length} registro${sinDesc.length>1?"s":""} “sin descontar”: figuran en el historial del paciente pero no bajaron el stock. Si en realidad salieron del consultorio, descontalos desde Stock → Entregas.</p>`:""}
     <div class="row" style="margin-bottom:8px"><span class="muted" style="flex:1;font-size:13px">Del más nuevo al más viejo. El saldo es el stock después de cada movimiento.</span><button class="btn" id="hprt">Imprimir</button></div>
     ${M.length?`<div class="card tight"><div class="tablewrap"><table><thead><tr><th>Fecha</th><th>Movimiento</th><th>Detalle</th><th>Lote</th><th class="num">Cant.</th><th class="num">Saldo</th></tr></thead><tbody>${filas(false)}</tbody></table></div></div>`:`<div class="empty">Este producto todavía no tiene compras ni entregas.</div>`}`);
@@ -1443,9 +1444,20 @@ async function tabLotes(c){
   $("#ql").oninput = pintaL; pintaL();
 }
 function tabBuscarUnidad(c){
-  c.innerHTML = `<div class="card"><label class="f">Producto o código de etiqueta<input id="qu" placeholder="ej. Omega, L-0200 000097-01 o 000097" autocomplete="off"></label><p class="muted" style="margin:6px 0 0;font-size:13px">Muestra cada unidad: si está disponible, a qué paciente se entregó o si se dio de baja.</p><div id="ru" style="margin-top:12px"></div></div>`;
+  c.innerHTML = `<div class="card"><label class="f">Producto o código de etiqueta<input id="qu" placeholder="ej. Omega, L-0200 000097-01 o 000097" autocomplete="off"></label><p class="muted" style="margin:6px 0 0;font-size:13px">Escribí el nombre para ver las compras y entregas del producto con el saldo después de cada una (de la más reciente a la más antigua). Con un código de etiqueta se ve esa unidad puntual.</p><div id="ru" style="margin-top:12px"></div></div>`;
+  const pintaProd = async p => { $("#ru").innerHTML = `<p class="muted">Cargando…</p>`; await modalHistorial(p, $("#ru")); };
   let t; $("#qu").oninput = () => { clearTimeout(t); t=setTimeout(async()=>{
-    const q = $("#qu").value.trim().toUpperCase(); if(q.length<3){ $("#ru").innerHTML=""; return; }
+    const q = $("#qu").value.trim().toUpperCase(); if(q.length<2){ $("#ru").innerHTML=""; return; }
+    if(!/^(L-?\s*\d|\d)/.test(q)){   // búsqueda por nombre: lista de productos y, al elegir, sus compras y entregas con el saldo
+      const prods = (await catalogo("productos")).filter(p=>p.activo);
+      const ws = sinAcentos(q).split(/\s+/).filter(Boolean);
+      const L = prods.filter(p=>ws.every(w=>sinAcentos(p.nombre+" "+(p.categoria||"")).includes(w))).sort((a,b)=>a.nombre.localeCompare(b.nombre,"es"));
+      if(L.length===1) return pintaProd(L[0]);
+      $("#ru").innerHTML = L.length ? `<p class="muted" style="margin:0 0 6px">Tocá el producto para ver sus compras, entregas y el saldo:</p><div class="card tight"><ul class="list">${L.slice(0,30).map(p=>`<li><button type="button" class="item" data-hp="${p.id}" style="width:100%;border:none;background:none;text-align:left;cursor:pointer"><div class="main"><div class="t">${esc(p.nombre)}</div><div class="s">${p.codigo_txt} · ${esc(p.categoria||"Sin categoría")}</div></div><span class="pill ${Number(p.stock_actual)>0?"s-ok":"s-none"}">stock ${num(p.stock_actual)}</span></button></li>`).join("")}</ul></div>` : `<p class="muted">No hay productos con ese nombre.</p>`;
+      $("#ru").querySelectorAll("[data-hp]").forEach(b=>b.onclick=()=>pintaProd(L.find(x=>x.id===b.dataset.hp)));
+      return;
+    }
+    if(q.length<3){ $("#ru").innerHTML=""; return; }
     let qy = sb.from("v_unidades").select("*").limit(200);
     const m = q.match(/^L-?\s*(\d{1,4})\s+(\d{1,6})-(\d{1,3})$/);
     if(m) qy = qy.eq("lote_numero", +m[1]).eq("producto_codigo", cod6(m[2])).eq("nro", +m[3]);
