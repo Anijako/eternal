@@ -231,7 +231,7 @@ let TEMA = "auto"; try{ TEMA = localStorage.getItem("tema") || "auto"; }catch(e)
 function cambiarTema(){ TEMA = TEMA==="auto" ? "light" : TEMA==="light" ? "dark" : "auto"; try{ localStorage.setItem("tema", TEMA); }catch(e){} aplicarTema(TEMA);
   document.querySelectorAll(".btema").forEach(b=>b.textContent = etiquetaTema()); toast("Apariencia: " + ({auto:"automática (según el iPad)", light:"fondo claro", dark:"fondo oscuro"}[TEMA])); }
 const etiquetaTema = () => ({auto:"◐ Apariencia: automática", light:"☀ Apariencia: clara", dark:"☾ Apariencia: oscura"}[TEMA]);
-const APP_VERSION = "2026-12-17b";
+const APP_VERSION = "2026-12-17c";
 async function chequearVersion(){ try{ const r = await fetch("version.json?_=" + Date.now(), { cache: "no-store" }); const v = (await r.json()).version;
   if(v && v !== APP_VERSION && sessionStorage.getItem("recargado") !== v){ sessionStorage.setItem("recargado", v); location.replace(location.pathname + "?v=" + v + location.hash); } }catch(e){} }
 chequearVersion(); document.addEventListener("visibilitychange", () => { if(!document.hidden) chequearVersion(); });
@@ -906,6 +906,7 @@ async function compartirPDF(){
     const a = document.createElement("a"); a.href = URL.createObjectURL(PDF_LISTO); a.download = PDF_LISTO.name; document.body.appendChild(a); a.click(); a.remove();
   }
 }
+const esAppInstalada = () => window.navigator.standalone === true || (window.matchMedia && matchMedia("(display-mode: standalone)").matches);
 function imprimirHTML(html, clase, pageCss, nombre){
   // Muestra una vista previa con botón "Imprimir": Safari solo deja imprimir si se toca un botón directamente.
   let zona = document.getElementById("print"); if(!zona){ zona = document.createElement("div"); zona.id = "print"; document.body.appendChild(zona); }
@@ -916,7 +917,16 @@ function imprimirHTML(html, clase, pageCss, nombre){
   if(!bar){ bar = document.createElement("div"); bar.id = "prbar";
     bar.innerHTML = `<button class="btn sec" id="prcerrar">← Volver</button><span style="flex:1;font-weight:600">Vista previa</span><button class="btn sec" id="prpdf">Abrir aparte</button><button class="btn sec" id="prshare">Compartir PDF</button><button class="btn" id="prok">Imprimir</button>`;
     document.body.appendChild(bar);
-    $("#prok").onclick = () => { let ok = false; try{ ok = document.execCommand("print", false, null); }catch(e){} if(!ok) window.print(); };
+    $("#prok").onclick = () => {
+      // En la app instalada en el iPad/iPhone (pantalla de inicio) Safari ignora window.print: se imprime desde el PDF (Compartir → Imprimir).
+      if(esAppInstalada()){
+        if(document.getElementById("print").className === "print-doc"){
+          if(PDF_LISTO){ toast("En el menú que se abre, elegí “Imprimir”"); return compartirPDF(); }
+          return toast("Preparando el PDF para imprimir… tocá Imprimir de nuevo en un segundo.");
+        }
+        return abrirAparte();
+      }
+      let ok = false; try{ ok = document.execCommand("print", false, null); }catch(e){} if(!ok) window.print(); };
     $("#prpdf").onclick = abrirAparte;
     $("#prshare").onclick = compartirPDF;
     $("#prcerrar").onclick = () => document.body.classList.remove("preview"); }
