@@ -231,7 +231,7 @@ let TEMA = "auto"; try{ TEMA = localStorage.getItem("tema") || "auto"; }catch(e)
 function cambiarTema(){ TEMA = TEMA==="auto" ? "light" : TEMA==="light" ? "dark" : "auto"; try{ localStorage.setItem("tema", TEMA); }catch(e){} aplicarTema(TEMA);
   document.querySelectorAll(".btema").forEach(b=>b.textContent = etiquetaTema()); toast("Apariencia: " + ({auto:"automática (según el iPad)", light:"fondo claro", dark:"fondo oscuro"}[TEMA])); }
 const etiquetaTema = () => ({auto:"◐ Apariencia: automática", light:"☀ Apariencia: clara", dark:"☾ Apariencia: oscura"}[TEMA]);
-const APP_VERSION = "2026-12-17d";
+const APP_VERSION = "2026-12-17e";
 async function chequearVersion(){ try{ const r = await fetch("version.json?_=" + Date.now(), { cache: "no-store" }); const v = (await r.json()).version;
   if(v && v !== APP_VERSION && sessionStorage.getItem("recargado") !== v){ sessionStorage.setItem("recargado", v); location.replace(location.pathname + "?v=" + v + location.hash); } }catch(e){} }
 chequearVersion(); document.addEventListener("visibilitychange", () => { if(!document.hidden) chequearVersion(); });
@@ -1705,8 +1705,9 @@ async function modalEntrega(paciente){
     <div id="epac"></div>
     <div class="fields"><label class="f">Fecha<input name="fecha" type="date" required value="${hoy()}"></label></div>
     <div class="card" style="background:var(--accent-soft);border-color:transparent">
-      <label class="f">Código del producto<div class="row" style="flex-wrap:nowrap"><input id="ecod" placeholder="000097-02  (código - cantidad)" autocomplete="off" inputmode="text" autocapitalize="characters" style="font-family:ui-monospace,Menlo,monospace;font-size:18px"><button type="button" class="btn pri" id="eadd">Agregar</button></div></label>
-      <p class="muted" style="margin:6px 0 0;font-size:13px">Escribí el código de 6 cifras y la cantidad (ej. <b>000097-02</b> son 2 unidades). Para una unidad puntual, escribí la etiqueta completa (ej. <b>L-0200 000097-01</b>). También podés elegirlo de la lista:</p>
+      <label class="f">Producto<div class="row" style="flex-wrap:nowrap"><input id="ecod" placeholder="Escribí el nombre (ej. omega) o el código" autocomplete="off" autocorrect="off" spellcheck="false" inputmode="text" style="font-size:18px"><button type="button" class="btn pri" id="eadd">Agregar</button></div></label>
+      <div id="esug"></div>
+      <p class="muted" style="margin:6px 0 0;font-size:13px">Escribí parte del nombre y tocá el producto en la lista. También sirve el código: <b>000097-02</b> son 2 unidades del 000097, y la etiqueta completa (<b>L-0200 000097-01</b>) entrega esa unidad puntual. O elegilo de la lista completa:</p>
       <select id="esel" style="margin-top:8px"><option value="">— elegir producto de la lista —</option>${["Funcional","Estética"].map(l=>`<optgroup label="${l}">`+prods.filter(x=>x.linea===l).map(x=>`<option value="${x.codigo}">${esc(prodLabel(x))} · stock ${x.stock_actual}</option>`).join("")+`</optgroup>`).join("")}</select>
       <div id="emsg" style="color:var(--bad);font-weight:600;margin-top:6px"></div></div>
     <div id="elin"></div>
@@ -1750,15 +1751,24 @@ async function modalEntrega(paciente){
     if(!l.montoTocado) l.monto = prod.precio!=null ? prod.precio*l.cantidad : null;
     msg(""); pintar();
   };
+  const sinAcento = x => (x||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+  const coincidencias = q => { const ws = sinAcento(q).split(/\s+/).filter(Boolean); return prods.filter(p=>ws.every(w=>sinAcento(p.nombre+" "+(p.categoria||"")).includes(w))).sort((a,b)=>a.nombre.localeCompare(b.nombre,"es")); };
+  const pintaSug = () => { const q = $("#ecod").value.trim();
+    if(q.length<2 || /^[\dL]/i.test(q) && /^(L-?\s*\d|\d)/i.test(q)){ $("#esug").innerHTML = ""; return; }
+    const L = coincidencias(q).slice(0, 8);
+    $("#esug").innerHTML = L.length ? `<div class="card tight" style="margin-top:6px"><ul class="list">${L.map(p=>`<li><button type="button" class="item" data-sg="${p.codigo}" style="width:100%;border:none;background:none;text-align:left;cursor:pointer"><div class="main"><div class="t">${esc(p.nombre)}</div><div class="s">${p.codigo_txt}${p.categoria?" · "+esc(p.categoria):""} · stock ${p.stock_actual}</div></div></button></li>`).join("")}</ul></div>` : `<p class="muted" style="margin:6px 0 0">No hay productos con ese nombre.</p>`;
+    $("#esug").querySelectorAll("[data-sg]").forEach(b=>b.onclick=async()=>{ const p = porCodigo[+b.dataset.sg]; $("#ecod").value=""; $("#esug").innerHTML=""; await agregarLinea(p, 1); $("#ecod").focus(); }); };
+  $("#ecod").oninput = pintaSug;
   const procesar = async () => {
     const t = $("#ecod").value.trim().toUpperCase(); if(!t) return;
+    if(!/^(L-?\s*\d|\d)/.test(t)){ const L = coincidencias(t); if(L.length===1){ $("#ecod").value=""; $("#esug").innerHTML=""; await agregarLinea(L[0], 1); $("#ecod").focus(); return; } return msg(L.length ? "Hay varios productos con ese nombre: tocá el que corresponde en la lista." : "No hay productos con ese nombre."); }
     let m = t.match(/^L-?\s*(\d{1,4})\s+(\d{1,6})-(\d{1,3})$/);
     if(m){ const prod = porCodigo[+m[2]]; if(!prod) return msg(`No existe el producto ${cod6(m[2])}.`);
       const u = (await cargarDisp(prod.id)).find(x=>x.lote_numero===+m[1] && x.nro===+m[3]);
       if(!u) return msg(`La unidad ${lote4(+m[1])} ${cod6(m[2])}-${String(+m[3]).padStart(2,"0")} no está disponible (no existe, ya se entregó o se descartó).`);
       await agregarLinea(prod, 1, u.codigo); $("#ecod").value = ""; return; }
     m = t.match(/^(\d{1,6})(?:\s*-\s*(\d{1,2}))?$/);
-    if(!m) return msg("Formato no reconocido. Usá 000097-02 o L-0200 000097-01.");
+    if(!m) return msg("Formato no reconocido. Escribí el nombre del producto, o un código como 000097-02 o L-0200 000097-01.");
     const prod = porCodigo[+m[1]]; if(!prod) return msg(`No existe el producto ${cod6(m[1])}.`);
     const cant = m[2] ? +m[2] : 1; if(cant<1) return msg("La cantidad tiene que ser 1 o más.");
     await agregarLinea(prod, cant); $("#ecod").value = ""; $("#ecod").focus();
