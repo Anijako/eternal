@@ -231,7 +231,7 @@ let TEMA = "auto"; try{ TEMA = localStorage.getItem("tema") || "auto"; }catch(e)
 function cambiarTema(){ TEMA = TEMA==="auto" ? "light" : TEMA==="light" ? "dark" : "auto"; try{ localStorage.setItem("tema", TEMA); }catch(e){} aplicarTema(TEMA);
   document.querySelectorAll(".btema").forEach(b=>b.textContent = etiquetaTema()); toast("Apariencia: " + ({auto:"automática (según el iPad)", light:"fondo claro", dark:"fondo oscuro"}[TEMA])); }
 const etiquetaTema = () => ({auto:"◐ Apariencia: automática", light:"☀ Apariencia: clara", dark:"☾ Apariencia: oscura"}[TEMA]);
-const APP_VERSION = "2026-12-17a";
+const APP_VERSION = "2026-12-17b";
 async function chequearVersion(){ try{ const r = await fetch("version.json?_=" + Date.now(), { cache: "no-store" }); const v = (await r.json()).version;
   if(v && v !== APP_VERSION && sessionStorage.getItem("recargado") !== v){ sessionStorage.setItem("recargado", v); location.replace(location.pathname + "?v=" + v + location.hash); } }catch(e){} }
 chequearVersion(); document.addEventListener("visibilitychange", () => { if(!document.hidden) chequearVersion(); });
@@ -1311,17 +1311,67 @@ async function tabEntregas(c, prods){
     imprimirHTML(html, "print-doc", "@page{size:A4 landscape;margin:10mm 11mm}", "Listado de entregas"); };
   pinta();
 }
+async function imprimirConteo(prods, cat){
+  const ceros = await confirmar2("¿Incluir en la planilla los productos que según la app tienen stock 0?", "Sí, incluirlos", "Solo con stock");
+  const L = prods.filter(p=>p.activo && (ceros || Number(p.stock_actual)>0) && (!cat || (cat==="-" ? !p.categoria : p.categoria===cat)));
+  if(!L.length) return toast("No hay productos para la planilla.");
+  const grupos = [...new Set(L.map(p=>p.categoria||"Sin categoría"))].sort((a,b)=>a.localeCompare(b,"es"));
+  const html = cabeceraSimple("Planilla de conteo de stock", `Stock según la app al ${fecha(hoy())} · ${L.length} productos`) +
+    `<table class="xl-cab"><tr><td class="xl-lab">Fecha del conteo</td><td class="xl-in" style="width:20%">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/</td><td class="xl-lab">Contó</td><td class="xl-in"></td></tr></table>
+    <table class="xl"><colgroup><col style="width:10%"><col style="width:40%"><col style="width:10%"><col style="width:11%"><col style="width:10%"><col style="width:19%"></colgroup>
+      <thead><tr><th>Código</th><th>Producto</th><th>Stock app</th><th>Contado</th><th>Diferencia</th><th>Observaciones</th></tr></thead>
+      ${grupos.map(g=>`<tbody><tr class="xl-grp"><td colspan="6">${esc(g)}</td></tr>${L.filter(p=>(p.categoria||"Sin categoría")===g).sort((a,b)=>a.nombre.localeCompare(b.nombre,"es")).map(p=>`<tr><td>${p.codigo_txt}</td><td><b>${esc(p.nombre)}</b></td><td class="xl-val" style="text-align:center">${num(p.stock_actual)}</td><td class="xl-in"></td><td class="xl-in"></td><td class="xl-in"></td></tr>`).join("")}</tbody>`).join("")}</table>
+    <p class="inf-mut" style="margin-top:6px">Contá solo las unidades que están en el consultorio y sin abrir. Después cargá el número en Stock → Productos → “Ajuste de inventario”: la app calcula la diferencia y deja el stock igual al conteo.</p>`;
+  imprimirHTML(html, "print-doc", "@page{size:A4;margin:10mm 11mm}", `Planilla de conteo ${fecha(hoy()).replaceAll("/","-")}`);
+}
+function modalAjuste(lista){
+  const solo = lista.length===1;
+  const cats = [...new Set(lista.map(p=>p.categoria||"Sin categoría"))].sort((a,b)=>a.localeCompare(b,"es"));
+  abrirModal(solo ? `Ajustar stock · ${lista[0].nombre}` : "Ajuste de inventario", `<form id="faj" class="grid">
+    <p class="muted" style="margin:0">Escribí la cantidad que contaste. ${solo?"":"Dejá vacío lo que no contaste: no se toca. "}Si contaste menos de lo que dice la app, se dan de baja las unidades más antiguas como “Ajuste de inventario”. Si contaste más, se crean unidades nuevas en un lote de ajuste (con su etiqueta) y te pide el vencimiento.</p>
+    <div class="row"><label class="f" style="width:170px">Fecha del conteo<input type="date" id="ajf" value="${hoy()}" required></label>
+      ${solo?"":`<div class="search" style="flex:1;min-width:180px;align-self:flex-end">${ICON.search}<input id="ajq" placeholder="Buscar producto" autocomplete="off"></div><select id="ajc" style="width:auto;align-self:flex-end"><option value="">Todas las categorías</option>${cats.map(c=>`<option>${esc(c)}</option>`).join("")}</select>`}</div>
+    <div class="card tight" style="max-height:${solo?"none":"52vh"};overflow:auto"><table><thead><tr><th>Producto</th><th class="num">Stock app</th><th style="width:96px">Contado</th><th class="num" style="width:80px">Dif.</th><th style="width:100px">Vto. nuevas</th></tr></thead><tbody>
+      ${lista.slice().sort((a,b)=>(a.categoria||"").localeCompare(b.categoria||"","es")||a.nombre.localeCompare(b.nombre,"es")).map(p=>`<tr data-aj="${p.id}" data-cat="${esc(p.categoria||"Sin categoría")}" data-nom="${esc(p.nombre.toLowerCase())}" data-st="${Number(p.stock_actual)||0}"><td><b>${esc(p.nombre)}</b><div class="muted" style="font-size:12px">${p.codigo_txt} · ${esc(p.categoria||"Sin categoría")}</div></td><td class="num">${num(p.stock_actual)}</td>
+        <td><input class="aj-c" type="number" min="0" step="1" inputmode="numeric" style="min-height:40px" aria-label="Contado"></td><td class="num aj-d"></td>
+        <td><input class="aj-v" inputmode="numeric" placeholder="MM/AA" maxlength="5" value="${sumarMeses(hoy(),6)}" style="min-height:40px" hidden aria-label="Vencimiento de las unidades nuevas"></td></tr>`).join("")}
+    </tbody></table></div>
+    <div class="row"><span id="ajres" class="muted" style="flex:1"></span><button class="btn pri" type="submit">Guardar ajuste</button></div></form>`);
+  const filas = [...document.querySelectorAll("#faj [data-aj]")];
+  const calc = () => { let n=0, mas=0, menos=0;
+    filas.forEach(r => { const v = $(".aj-c",r).value; const d = v==="" ? null : (parseInt(v)||0) - +r.dataset.st;
+      $(".aj-d",r).innerHTML = d==null ? "" : d===0 ? '<span class="muted">0</span>' : `<b style="color:${d>0?"var(--ok)":"var(--bad)"}">${d>0?"+":"−"}${Math.abs(d)}</b>`;
+      $(".aj-v",r).hidden = !(d>0); if(d){ n++; d>0 ? mas+=d : menos-=d; } });
+    $("#ajres").textContent = n ? `${n} producto${n>1?"s":""} con diferencia · ${mas?"+"+mas+" a sumar":""}${mas&&menos?" · ":""}${menos?"−"+menos+" a dar de baja":""}` : "Sin diferencias cargadas."; };
+  filas.forEach(r => { $(".aj-c",r).oninput = calc; mascaraMMAA($(".aj-v",r)); });
+  if(!solo){ const filtra = () => { const q=$("#ajq").value.trim().toLowerCase(), c=$("#ajc").value; filas.forEach(r => r.hidden = !((!q||r.dataset.nom.includes(q)) && (!c||r.dataset.cat===c))); }; $("#ajq").oninput = filtra; $("#ajc").onchange = filtra; }
+  calc(); if(solo) $(".aj-c").focus();
+  $("#faj").onsubmit = async e => { e.preventDefault();
+    const items = [];
+    for(const r of filas){ const v = $(".aj-c",r).value; if(v==="") continue; const c = parseInt(v); if(isNaN(c)||c<0) return toast("Las cantidades contadas tienen que ser números enteros desde 0.");
+      if(c === +r.dataset.st) continue;
+      let vto = null; if(c > +r.dataset.st){ vto = mmaaAFecha($(".aj-v",r).value); if(!vto) return toast("Revisá el vencimiento (MM/AA) de " + r.querySelector("b").textContent); }
+      items.push({ producto_id: r.dataset.aj, contado: c, vencimiento: vto }); }
+    if(!items.length) return toast("No hay diferencias para ajustar: el stock ya coincide con lo contado.");
+    if(!(await confirmar(`Se va a dejar el stock de ${items.length} producto${items.length>1?"s":""} igual al conteo. ¿Confirmás el ajuste?`))) return;
+    const btn = e.target.querySelector("[type=submit]"); btn.disabled = true;
+    const { data, error } = await sb.rpc("ajustar_stock", { p_fecha: $("#ajf").value, p_items: items }); btn.disabled = false;
+    if(error) return fail(error);
+    cache.productos = null; toast(`Ajuste guardado${data.altas?` · ${data.altas} unidad${data.altas>1?"es":""} sumada${data.altas>1?"s":""} (lote ${lote4(data.lote)})`:""}${data.bajas?` · ${data.bajas} dada${data.bajas>1?"s":""} de baja`:""}`); render();
+    if(data.altas && data.lote_id){ toast("Imprimí las etiquetas de las unidades sumadas"); modalEtiquetas(data.lote_id); } else cerrarModal();
+  };
+}
 async function modalHistorial(p){
   const { data, error } = await sb.from("v_movimientos_stock").select("*").eq("producto_id", p.id).order("fecha").order("orden");
   if(error) return fail(error);
   let saldo = 0; const M = (data||[]).map(m => { saldo += Number(m.cantidad); return { ...m, saldo }; });
   const suma = t => M.filter(m=>t.includes(m.tipo)).reduce((a,m)=>a+Math.abs(Number(m.cantidad)),0);
   const sinDesc = M.filter(m=>m.tipo==="Registrado sin descontar");
-  const res = { comprado: suma(["Compra"]), entregado: suma(["Entrega","Uso en tratamiento"]), descartado: suma(["Descarte"]) };
+  const res = { comprado: suma(["Compra"]), entregado: suma(["Entrega","Uso en tratamiento"]), descartado: suma(["Descarte"]), ajmas: suma(["Ajuste (+)"]), ajmenos: suma(["Ajuste (−)"]) };
   const signo = m => Number(m.cantidad)>0 ? `+${num(m.cantidad)}` : Number(m.cantidad)<0 ? `−${num(-m.cantidad)}` : "0";
-  const color = t => ({ "Compra":"s-ok", "Entrega":"s-info", "Uso en tratamiento":"s-info", "Descarte":"s-bad", "Registrado sin descontar":"s-warn" }[t]||"s-none");
+  const color = t => ({ "Compra":"s-ok", "Entrega":"s-info", "Uso en tratamiento":"s-info", "Descarte":"s-bad", "Registrado sin descontar":"s-warn", "Ajuste (+)":"s-ok", "Ajuste (−)":"s-bad" }[t]||"s-none");
   const filas = (imp) => [...M].reverse().map(m=>`<tr><td>${fecha(m.fecha)}</td><td>${imp?esc(m.tipo):`<span class="pill ${color(m.tipo)}">${esc(m.tipo)}</span>`}</td><td>${imp||!m.paciente_id?esc(m.detalle||""):`<a href="#/p/${m.paciente_id}" onclick="cerrarModal()">${esc(m.detalle||"")}</a>`}</td><td style="font-size:${imp?"8pt":"12.5px"};white-space:nowrap">${esc(m.lote||"")}</td><td class="num"><b>${signo(m)}</b></td><td class="num">${num(m.saldo)}</td></tr>`).join("");
-  const resumen = `Comprado ${num(res.comprado)} · Entregado/usado ${num(res.entregado)}${res.descartado?` · Descartado ${num(res.descartado)}`:""} · <b>Stock actual ${num(saldo)}</b>`;
+  const resumen = `Comprado ${num(res.comprado)} · Entregado/usado ${num(res.entregado)}${res.descartado?` · Descartado ${num(res.descartado)}`:""}${res.ajmas||res.ajmenos?` · Ajustes ${res.ajmas?"+"+num(res.ajmas):""}${res.ajmas&&res.ajmenos?" / ":""}${res.ajmenos?"−"+num(res.ajmenos):""}`:""} · <b>Stock actual ${num(saldo)}</b>`;
   abrirModal(`Historial · ${p.nombre}`, `<p style="margin:0 0 6px">${resumen}</p>
     ${sinDesc.length?`<p class="muted" style="margin:0 0 8px;font-size:13px">Hay ${sinDesc.length} registro${sinDesc.length>1?"s":""} “sin descontar”: figuran en el historial del paciente pero no bajaron el stock. Si en realidad salieron del consultorio, descontalos desde Stock → Entregas.</p>`:""}
     <div class="row" style="margin-bottom:8px"><span class="muted" style="flex:1;font-size:13px">Del más nuevo al más viejo. El saldo es el stock después de cada movimiento.</span><button class="btn" id="hprt">Imprimir</button></div>
@@ -1334,6 +1384,7 @@ function tabProductos(c, prods){
       <select id="fcat" style="width:auto"><option value="">Todas las categorías</option>${cats.map(x=>`<option>${esc(x)}</option>`).join("")}<option value="-">Sin categoría</option></select>
       <select id="fl" style="width:auto"><option value="">Funcional y Estética</option><option>Funcional</option><option>Estética</option></select>
       <select id="fal" style="width:auto"><option value="">Todos</option><option value="1">Solo con alerta</option></select></div>
+    <div class="row" style="margin:-4px 0 12px"><span class="muted" style="flex:1;font-size:13px">Para controlar el inventario: imprimí la planilla, contá lo que hay y cargá el conteo en “Ajuste de inventario”.</span><button class="btn" id="bconteo">Planilla de conteo</button><button class="btn" id="bajuste">Ajuste de inventario</button></div>
     <div class="card tight"><div class="tablewrap"><table><thead><tr><th>Código</th><th>Producto</th><th>Categoría</th><th>Línea</th><th class="num">Stock</th><th>Próx. vto.</th><th>Estado</th><th class="num">Precio</th><th></th></tr></thead><tbody id="ts"></tbody></table></div></div>`;
   const pinta = () => { const q=$("#qs").value.trim().toLowerCase(), l=$("#fl").value, a=$("#fal").value, ct=$("#fcat").value;
     const L = prods.filter(p=>p.activo && (!q || p.nombre.toLowerCase().includes(q) || (p.categoria||"").toLowerCase().includes(q) || p.codigo_txt.includes(q.replace(/^0+/,"")) || String(p.codigo)===q.replace(/^0+/,"")) && (!l||p.linea===l) && (!a||p.alerta) && (!ct || (ct==="-" ? !p.categoria : p.categoria===ct)));
@@ -1343,6 +1394,8 @@ function tabProductos(c, prods){
     $("#ts").querySelectorAll("[data-h]").forEach(b=>b.onclick=()=>modalHistorial(prods.find(x=>x.id===b.dataset.h)));
   };
   ["qs","fl","fal","fcat"].forEach(id=>$("#"+id).oninput=pinta); pinta();
+  $("#bconteo").onclick = () => imprimirConteo(prods, $("#fcat").value);
+  $("#bajuste").onclick = () => modalAjuste(prods.filter(p=>p.activo));
 }
 async function tabLotes(c){
   const { data: todos, error } = await sb.from("v_lotes").select("*").order("numero",{ascending:false}).limit(500); if(error) throw error;
@@ -1385,12 +1438,13 @@ async function modalProducto(p){
     <label class="f">Precio de venta $<input name="precio" type="number" step="any" inputmode="decimal" value="${p.precio??""}"></label>
     <label class="f">Stock mínimo (alerta)<input name="stock_minimo" type="number" step="1" min="0" value="${p.stock_minimo??2}"></label>
     <div class="wide row">${nuevo?"":`<button type="button" class="btn danger" id="bbaja">Dar de baja el producto</button>`}<button class="btn pri right">Guardar</button></div></form>
-    ${nuevo?"":`<div class="row" style="margin-top:14px"><h3 style="margin:0;flex:1">En stock: ${unidades.length} unidades</h3><button type="button" class="btn" id="bhist">Ver historial de compras y entregas</button></div>
+    ${nuevo?"":`<div class="row" style="margin-top:14px"><h3 style="margin:0;flex:1">En stock: ${unidades.length} unidades</h3><button type="button" class="btn" id="bajp">Ajustar stock</button><button type="button" class="btn" id="bhist">Ver historial de compras y entregas</button></div>
       ${vencidas.length?`<div class="row" style="margin-bottom:8px"><span class="pill s-bad">${vencidas.length} vencidas</span><button class="btn" id="bdescv">Descartar las vencidas</button></div>`:""}
       ${unidades.length?`<div class="card tight"><div class="tablewrap"><table><thead><tr><th>Unidad</th><th>Vto.</th><th>Proveedor</th><th></th></tr></thead><tbody>${unidades.map(u=>`<tr><td><code>${esc(u.codigo)}</code></td><td ${u.vencimiento&&u.vencimiento<hoy()?'style="color:var(--bad);font-weight:600"':""}>${mmaa(u.vencimiento)}</td><td class="muted">${esc(u.proveedor||"")}</td><td><button class="btn ghost danger" data-desc="${u.id}">Descartar</button></td></tr>`).join("")}</tbody></table></div></div>`:`<p class="muted">Sin unidades disponibles. Cargá una compra para sumar stock.</p>`}`}`);
   const descartar = async (ids, motivo) => { const { error } = await sb.from("unidades").update({ estado:"Descartada", fecha_baja: hoy(), motivo_baja: motivo }).in("id", ids); if(error) return fail(error); toast(ids.length>1?`${ids.length} unidades descartadas`:"Unidad descartada"); cache.productos=null; const np=(await catalogo("productos",true)).find(x=>x.id===p.id); modalProducto(np||p); render(); };
   if(!nuevo){
     $("#bhist").onclick = () => modalHistorial(p);
+    $("#bajp").onclick = () => modalAjuste([p]);
     $("#bbaja").onclick = async () => { if(!(await confirmar("¿Dar de baja este producto? Deja de aparecer en las listas."))) return; const { error } = await sb.from("productos").update({activo:false}).eq("id",p.id); if(error) return fail(error); cerrarModal(); toast("Producto dado de baja"); cache.productos=null; render(); };
     document.querySelectorAll("[data-desc]").forEach(b=>b.onclick=async()=>{ if(!(await confirmar("¿Descartar esta unidad (vencida, rota, etc.)?"))) return; descartar([b.dataset.desc], "Descartada"); });
     if(vencidas.length) $("#bdescv").onclick = async () => { if(!(await confirmar(`¿Descartar las ${vencidas.length} unidades vencidas?`))) return; descartar(vencidas.map(u=>u.id), "Vencida"); };
