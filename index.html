@@ -231,7 +231,7 @@ let TEMA = "auto"; try{ TEMA = localStorage.getItem("tema") || "auto"; }catch(e)
 function cambiarTema(){ TEMA = TEMA==="auto" ? "light" : TEMA==="light" ? "dark" : "auto"; try{ localStorage.setItem("tema", TEMA); }catch(e){} aplicarTema(TEMA);
   document.querySelectorAll(".btema").forEach(b=>b.textContent = etiquetaTema()); toast("Apariencia: " + ({auto:"automática (según el iPad)", light:"fondo claro", dark:"fondo oscuro"}[TEMA])); }
 const etiquetaTema = () => ({auto:"◐ Apariencia: automática", light:"☀ Apariencia: clara", dark:"☾ Apariencia: oscura"}[TEMA]);
-const APP_VERSION = "2026-12-17e";
+const APP_VERSION = "2026-12-17f";
 async function chequearVersion(){ try{ const r = await fetch("version.json?_=" + Date.now(), { cache: "no-store" }); const v = (await r.json()).version;
   if(v && v !== APP_VERSION && sessionStorage.getItem("recargado") !== v){ sessionStorage.setItem("recargado", v); location.replace(location.pathname + "?v=" + v + location.hash); } }catch(e){} }
 chequearVersion(); document.addEventListener("visibilitychange", () => { if(!document.hidden) chequearVersion(); });
@@ -794,6 +794,7 @@ async function modalVisita(p, visita=null, preset={}){
     box.innerHTML = (L.length ? `<div class="row muted" style="flex-wrap:nowrap;font-size:12px;margin-bottom:2px"><span style="flex:1">Producto</span><span style="width:72px">Cant.</span><span style="width:110px">Importe venta $</span><span style="width:40px"></span></div>` + L.map((x,i)=>{ const pr = activos.find(a=>a.id===x.producto_id)?.precio;
         return `<div class="row" style="flex-wrap:nowrap;margin-bottom:4px"><select data-ip="${i}" style="min-height:40px;padding:6px 8px;flex:1">${opcionesProductos(activos, x.producto_id)}</select><input data-ic="${i}" type="number" min="1" step="1" inputmode="numeric" value="${x.cantidad}" style="width:72px;min-height:40px" aria-label="Cantidad"><input class="i-monto" data-im="${i}" type="number" min="0" step="any" inputmode="decimal" value="${x.monto||""}" placeholder="${pr!=null?"precio "+pr:"opcional"}" style="width:110px;min-height:40px" aria-label="Importe de venta"><button type="button" class="iconbtn" data-ix="${i}" title="Quitar ítem">×</button></div>`; }).join("") : `<div class="muted" style="font-size:13px;margin-bottom:4px">Sin ítems.</div>`)
       + `<button type="button" class="btn ghost" data-iadd style="min-height:36px;padding:4px 8px">+ Ítem</button>`;
+    box.querySelectorAll("[data-ip]").forEach(e=>buscadorProducto(e, activos));
     box.querySelectorAll("[data-ip]").forEach(e=>e.onchange=()=>{ L[+e.dataset.ip].producto_id = e.value; const pr = activos.find(a=>a.id===e.value)?.precio; const m = box.querySelector(`[data-im="${e.dataset.ip}"]`); if(m) m.placeholder = pr!=null ? "precio "+pr : "opcional"; });
     box.querySelectorAll("[data-ic]").forEach(e=>e.oninput=()=>{ L[+e.dataset.ic].cantidad = Math.max(1, parseInt(e.value)||1); });
     box.querySelectorAll("[data-im]").forEach(e=>e.oninput=()=>{ L[+e.dataset.im].monto = e.value; total(); });
@@ -819,12 +820,13 @@ async function modalVisita(p, visita=null, preset={}){
     total();
   };
   const agregarVend = (it={}) => {
-    vds.insertAdjacentHTML("beforeend", `<div class="row vrow" style="flex-wrap:nowrap;align-items:flex-end;margin-bottom:6px" data-prod0="${it.producto_id||""}" data-u="${esc((unidadesPorItem[it.id]||[]).join("|"))}">
+    vds.insertAdjacentHTML("beforeend", `<div class="row vrow" style="flex-wrap:nowrap;align-items:flex-start;margin-bottom:6px" data-prod0="${it.producto_id||""}" data-u="${esc((unidadesPorItem[it.id]||[]).join("|"))}">
       <label class="f" style="flex:1">Producto<select class="v-ref">${opcionesProductos(activos, it.producto_id)}</select></label>
       <label class="f" style="width:72px">Cant.<input class="v-cant" type="number" min="1" step="1" value="${it.cantidad??1}"></label>
       <label class="f" style="width:120px">Importe $<input class="v-monto" type="number" min="0" step="any" inputmode="decimal" value="${it.monto??""}"></label>
-      <button type="button" class="iconbtn v-x" title="Quitar">×</button></div>`);
+      <button type="button" class="iconbtn v-x" title="Quitar" style="margin-top:24px">×</button></div>`);
     const row = vds.lastElementChild, ref=$(".v-ref",row), cant=$(".v-cant",row), monto=$(".v-monto",row);
+    buscadorProducto(ref, activos); if(!it.producto_id) setTimeout(()=>$(".bp-in",row).focus(), 50);
     ref.onchange = () => { const pr = activos.find(x=>x.id===ref.value)?.precio; if(pr!=null && !monto.value) monto.value = pr*(Number(cant.value)||1); total(); };
     monto.oninput = total; $(".v-x",row).onclick = () => { row.remove(); total(); };
     total();
@@ -1242,6 +1244,27 @@ function selectCategoria(sel, actual){ // <select> con opción para crear una nu
     const L = await agregarCategoria(n); sel.innerHTML = opcionesCategoria(L, n); }; }
 const opcionesCategoria = (L, actual) => `<option value="">— sin categoría —</option>` + L.map(c=>`<option ${c===actual?"selected":""}>${esc(c)}</option>`).join("") + (actual && !L.includes(actual) ? `<option selected>${esc(actual)}</option>` : "") + `<option value="__nueva">+ Nueva categoría…</option>`;
 // opciones de productos agrupadas por categoría
+/* Convierte un <select> de productos en un campo donde se escribe el nombre y se elige de la lista (el select queda oculto con el valor) */
+const sinAcentos = x => (x||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+function buscadorProducto(sel, prods){
+  if(sel.dataset.buscador) return; sel.dataset.buscador = 1;
+  const nom = id => prods.find(p=>p.id===id)?.nombre || "";
+  const caja = document.createElement("div"); caja.style.cssText = "flex:1;min-width:0";
+  sel.parentNode.insertBefore(caja, sel); caja.appendChild(sel); sel.hidden = true;
+  caja.insertAdjacentHTML("beforeend", `<input class="bp-in" placeholder="Escribí el nombre del producto" autocomplete="off" autocorrect="off" spellcheck="false" style="${sel.getAttribute("style")||""};width:100%"><div class="bp-l"></div>`);
+  const inp = caja.querySelector(".bp-in"), lista = caja.querySelector(".bp-l");
+  inp.value = nom(sel.value);
+  const elegir = id => { sel.value = id; inp.value = nom(id); lista.innerHTML = ""; sel.dispatchEvent(new Event("change", { bubbles:true })); };
+  inp.oninput = () => { const ws = sinAcentos(inp.value).split(/\s+/).filter(Boolean);
+    if(!ws.length){ lista.innerHTML = ""; if(sel.value){ sel.value = ""; sel.dispatchEvent(new Event("change", { bubbles:true })); } return; }
+    const L = prods.filter(p=>ws.every(w=>sinAcentos(p.nombre+" "+(p.categoria||"")+" "+(p.codigo_txt||"")).includes(w))).sort((a,b)=>a.nombre.localeCompare(b.nombre,"es")).slice(0,8);
+    lista.innerHTML = L.length ? `<div class="card tight" style="margin-top:4px;position:relative;z-index:3"><ul class="list">${L.map(p=>`<li><button type="button" class="item" data-bp="${p.id}" style="width:100%;border:none;background:none;text-align:left;cursor:pointer;padding:8px 12px"><div class="main"><div class="t">${esc(p.nombre)}</div><div class="s">${esc(p.categoria||"Sin categoría")}</div></div></button></li>`).join("")}</ul></div>` : `<div class="muted" style="font-size:13px;margin-top:4px">No hay productos con ese nombre.</div>`;
+    lista.querySelectorAll("[data-bp]").forEach(b => b.onmousedown = e => { e.preventDefault(); elegir(b.dataset.bp); });
+    lista.querySelectorAll("[data-bp]").forEach(b => b.onclick = () => elegir(b.dataset.bp)); };
+  inp.onkeydown = e => { if(e.key==="Enter"){ e.preventDefault(); const b = lista.querySelector("[data-bp]"); if(b && lista.querySelectorAll("[data-bp]").length===1) elegir(b.dataset.bp); } };
+  inp.onblur = () => setTimeout(() => { lista.innerHTML = ""; if(inp.value.trim() && !sel.value) inp.value = ""; else inp.value = nom(sel.value); }, 200);
+  inp.onfocus = () => { if(sel.value) inp.select(); };
+}
 const opcionesProductos = (prods, sel, extra=p=>"") => { const grupos = {}; prods.forEach(p => (grupos[p.categoria||"Sin categoría"] ??= []).push(p));
   return `<option value="">— elegir producto —</option>` + Object.keys(grupos).sort((a,b)=>a==="Sin categoría"?1:b==="Sin categoría"?-1:a.localeCompare(b,"es")).map(g=>`<optgroup label="${esc(g)}">`+grupos[g].sort((a,b)=>a.nombre.localeCompare(b.nombre,"es")).map(p=>`<option value="${p.id}" ${p.id===sel?"selected":""} ${extra(p)}>${esc(p.codigo_txt+" · "+p.nombre)}</option>`).join("")+`</optgroup>`).join(""); };
 const prodLabel = p => `${p.codigo_txt} · ${p.nombre}`;
