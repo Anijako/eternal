@@ -231,7 +231,7 @@ let TEMA = "auto"; try{ TEMA = localStorage.getItem("tema") || "auto"; }catch(e)
 function cambiarTema(){ TEMA = TEMA==="auto" ? "light" : TEMA==="light" ? "dark" : "auto"; try{ localStorage.setItem("tema", TEMA); }catch(e){} aplicarTema(TEMA);
   document.querySelectorAll(".btema").forEach(b=>b.textContent = etiquetaTema()); toast("Apariencia: " + ({auto:"automática (según el iPad)", light:"fondo claro", dark:"fondo oscuro"}[TEMA])); }
 const etiquetaTema = () => ({auto:"◐ Apariencia: automática", light:"☀ Apariencia: clara", dark:"☾ Apariencia: oscura"}[TEMA]);
-const APP_VERSION = "2026-12-17c";
+const APP_VERSION = "2026-12-17d";
 async function chequearVersion(){ try{ const r = await fetch("version.json?_=" + Date.now(), { cache: "no-store" }); const v = (await r.json()).version;
   if(v && v !== APP_VERSION && sessionStorage.getItem("recargado") !== v){ sessionStorage.setItem("recargado", v); location.replace(location.pathname + "?v=" + v + location.hash); } }catch(e){} }
 chequearVersion(); document.addEventListener("visibilitychange", () => { if(!document.hidden) chequearVersion(); });
@@ -1258,7 +1258,7 @@ async function vStock(v, tab){
       <button class="btn" id="bcomp">+ Cargar compra</button>
       <button class="btn pri" id="bent">Entrega de producto</button></div>
     <p class="sub">Cada compra genera un lote (L-0200, L-0201…) y una etiqueta por unidad. Al entregar, se dan de baja primero las unidades de los lotes más antiguos.</p>
-    <div class="tabs">${[["productos","Productos"],["entregas","Entregas"],["pedidos","Pedidos"],["lotes","Lotes / compras"],["buscar","Buscar unidad"]].map(([k,t])=>`<button class="tab ${tab===k?"on":""}" data-st="${k}">${t}</button>`).join("")}</div>
+    <div class="tabs">${[["productos","Productos"],["entregas","Entregas"],["pedidos","Pedidos"],["lotes","Lotes / compras"],["buscar","Buscar producto"]].map(([k,t])=>`<button class="tab ${tab===k?"on":""}" data-st="${k}">${t}</button>`).join("")}</div>
     <div id="stc"></div>`;
   $("#bnprod").onclick = () => modalProducto({});
   $("#bcomp").onclick = () => modalCompra();
@@ -1420,14 +1420,15 @@ async function tabLotes(c){
   $("#ql").oninput = pintaL; pintaL();
 }
 function tabBuscarUnidad(c){
-  c.innerHTML = `<div class="card"><label class="f">Código de la etiqueta<input id="qu" placeholder="ej. L-0200 000097-01, o solo 000097" autocomplete="off" autocapitalize="characters"></label><div id="ru" style="margin-top:12px"></div></div>`;
+  c.innerHTML = `<div class="card"><label class="f">Producto o código de etiqueta<input id="qu" placeholder="ej. Omega, L-0200 000097-01 o 000097" autocomplete="off"></label><p class="muted" style="margin:6px 0 0;font-size:13px">Muestra cada unidad: si está disponible, a qué paciente se entregó o si se dio de baja.</p><div id="ru" style="margin-top:12px"></div></div>`;
   let t; $("#qu").oninput = () => { clearTimeout(t); t=setTimeout(async()=>{
-    const q = $("#qu").value.trim().toUpperCase(); if(q.length<4){ $("#ru").innerHTML=""; return; }
-    let qy = sb.from("v_unidades").select("*").order("lote_numero",{ascending:false}).order("nro").limit(60);
+    const q = $("#qu").value.trim().toUpperCase(); if(q.length<3){ $("#ru").innerHTML=""; return; }
+    let qy = sb.from("v_unidades").select("*").limit(200);
     const m = q.match(/^L-?\s*(\d{1,4})\s+(\d{1,6})-(\d{1,3})$/);
     if(m) qy = qy.eq("lote_numero", +m[1]).eq("producto_codigo", cod6(m[2])).eq("nro", +m[3]);
     else if(/^\d{1,6}(-\d{1,3})?$/.test(q)){ const [pc,n] = q.split("-"); qy = qy.eq("producto_codigo", cod6(pc)); if(n) qy = qy.eq("nro", +n); }
-    else qy = qy.ilike("codigo", `%${q.replace(/[%,()]/g,"")}%`);
+    else { const t = $("#qu").value.trim().replace(/[%,()*"\\]/g,""); qy = qy.or(`codigo.ilike."*${t}*",producto.ilike."*${t}*"`).order("producto").order("estado"); }
+    qy = qy.order("lote_numero",{ascending:false}).order("nro");
     const { data } = await qy;
     $("#ru").innerHTML = data?.length ? `<div class="tablewrap"><table><thead><tr><th>Unidad</th><th>Producto</th><th>Vto.</th><th>Estado</th><th>Detalle</th></tr></thead><tbody>${data.map(u=>`<tr><td><code>${esc(u.codigo)}</code></td><td>${esc(u.producto)}</td><td>${mmaa(u.vencimiento)}</td><td><span class="pill ${u.estado==="Disponible"?"s-ok":u.estado==="Entregada"?"s-info":"s-none"}">${u.estado}</span></td><td>${u.estado==="Entregada"?`<a href="#/p/${u.paciente_id}">${esc(u.paciente||"")}</a> · ${fecha(u.fecha_baja)}`:u.estado==="Descartada"?`${esc(u.motivo_baja||"")} · ${fecha(u.fecha_baja)}`:`Compra ${fecha(u.lote_fecha)}${u.proveedor?" · "+esc(u.proveedor):""}`}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">No se encontró ninguna unidad con ese código.</p>`;
   },250); };
